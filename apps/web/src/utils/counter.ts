@@ -5,12 +5,68 @@ import {
   fetchBusuanziSitePVValue,
   fetchBusuanziSiteUVValue,
 } from "@/utils/busuanzi";
+import {
+  admitPage as admitTrackedPage,
+  getStoredPagePaths as getTrackedPagePaths,
+  MAX_TRACKED_PAGES_PER_HOST,
+  PAGE_TRACKING_LIMIT_MESSAGE,
+  pageInventoryKey,
+  pageInventoryReadyKey,
+  pageMaintenanceKey,
+  setPages as setTrackedPages,
+} from "@/utils/page-tracking";
+
+export { MAX_TRACKED_PAGES_PER_HOST, PAGE_TRACKING_LIMIT_MESSAGE };
 
 // Constants
 export const EXPIRATION_TIME = 60 * 60 * 24 * 30 * 3; // 3 months in seconds
 const SITE_UV_COUNT_KEY_PREFIX = "uv:site:count:";
-const PAGE_INVENTORY_KEY_PREFIX = "pv:page:index:";
-const PAGE_SCAN_COUNT = 200;
+const INITIALIZE_PAGE_SCRIPT = `
+if redis.call("EXISTS", KEYS[4]) == 1 then
+  return -1
+end
+local current = redis.call("GET", KEYS[1])
+if current then
+  return tonumber(current)
+end
+if redis.call("SISMEMBER", KEYS[2], ARGV[3]) == 0 then
+  if redis.call("SCARD", KEYS[2]) >= tonumber(ARGV[4]) then
+    return -1
+  end
+  redis.call("SADD", KEYS[2], ARGV[3])
+end
+redis.call("SET", KEYS[1], ARGV[1], "EX", ARGV[2])
+if redis.call("SCARD", KEYS[2]) <= tonumber(ARGV[4]) then
+  redis.call("EXPIRE", KEYS[2], ARGV[2])
+  if redis.call("EXISTS", KEYS[3]) == 1 then
+    redis.call("EXPIRE", KEYS[3], ARGV[2])
+  end
+end
+return tonumber(ARGV[1])
+`;
+const INCREMENT_PAGE_SCRIPT = `
+if redis.call("EXISTS", KEYS[4]) == 1 then
+  return -1
+end
+local pageExists = redis.call("EXISTS", KEYS[1])
+if redis.call("SISMEMBER", KEYS[2], ARGV[2]) == 0 then
+  if pageExists == 0 and redis.call("SCARD", KEYS[2]) >= tonumber(ARGV[3]) then
+    return -1
+  end
+  if redis.call("SCARD", KEYS[2]) < tonumber(ARGV[3]) then
+    redis.call("SADD", KEYS[2], ARGV[2])
+  end
+end
+local count = redis.call("INCR", KEYS[1])
+redis.call("EXPIRE", KEYS[1], ARGV[1])
+if redis.call("SCARD", KEYS[2]) <= tonumber(ARGV[3]) then
+  redis.call("EXPIRE", KEYS[2], ARGV[1])
+  if redis.call("EXISTS", KEYS[3]) == 1 then
+    redis.call("EXPIRE", KEYS[3], ARGV[1])
+  end
+end
+return count
+`;
 
 // Types
 export interface SanitizedUrl {
@@ -22,26 +78,38 @@ function getSiteUVCountKey(hostSanitized: string): string {
   return `${SITE_UV_COUNT_KEY_PREFIX}${hostSanitized}`;
 }
 
-function getPageInventoryKey(hostSanitized: string): string {
-  return `${PAGE_INVENTORY_KEY_PREFIX}${hostSanitized}`;
-}
-
-async function addStoredPageToInventory(
+async function admitPage(
   hostSanitized: string,
   pathSanitized: string,
-): Promise<void> {
-  const inventoryKey = getPageInventoryKey(hostSanitized);
+  rateLimited = true,
+): Promise<boolean> {
+  return admitTrackedPage(kv, hostSanitized, pathSanitized, rateLimited);
+}
 
-  await Promise.all([
-    kv.sadd(inventoryKey, pathSanitized),
-    kv.expire(inventoryKey, EXPIRATION_TIME),
-  ]);
+export async function setPagePVCounts(
+  host: string,
+  pages: Array<{ path: string; views: number }>,
+): Promise<boolean> {
+  const hostSanitized = sanitizeUrlPath(host, "").host;
+  const sanitizedPages = pages.map((page) => ({
+    path: sanitizeUrlPath(hostSanitized, page.path).path,
+    value: Math.max(0, Number(page.views || 0)),
+  }));
+  return setTrackedPages(kv, hostSanitized, sanitizedPages);
+}
+
+function logPageLimit(hostSanitized: string, pathSanitized: string): void {
+  logger.warn("Page tracking limit reached", {
+    event: "counter.page.limit_reached",
+    host: hostSanitized,
+    path: pathSanitized,
+    limit: MAX_TRACKED_PAGES_PER_HOST,
+  });
 }
 
 async function initializeCounterValue(
   counterKey: string,
   resolveInitialValue: () => Promise<number>,
-  afterInitialize?: () => Promise<void>,
 ): Promise<number> {
   const existingValue = await kv.get(counterKey);
 
@@ -50,15 +118,7 @@ async function initializeCounterValue(
   }
 
   const initialValue = Math.max(0, Number((await resolveInitialValue()) || 0));
-  const operations: Promise<unknown>[] = [
-    kv.set(counterKey, initialValue, { ex: EXPIRATION_TIME }),
-  ];
-
-  if (afterInitialize) {
-    operations.push(afterInitialize());
-  }
-
-  await Promise.all(operations);
+  await kv.set(counterKey, initialValue, { ex: EXPIRATION_TIME });
   return initialValue;
 }
 
@@ -75,46 +135,50 @@ async function initializePagePVCount(
   hostSanitized: string,
   pathSanitized: string,
   hostOriginal: string,
-): Promise<number> {
-  return initializeCounterValue(
-    `pv:page:${hostSanitized}:${pathSanitized}`,
-    async () =>
-      Number(
-        (await fetchBusuanziPagePVValue(
-          hostSanitized,
-          pathSanitized,
-          hostOriginal,
-        )) || 0,
-      ),
-    async () => addStoredPageToInventory(hostSanitized, pathSanitized),
+): Promise<number | null> {
+  const pageKey = `pv:page:${hostSanitized}:${pathSanitized}`;
+  const existingValue = await kv.get(pageKey);
+  if (existingValue !== null) {
+    return Number(existingValue || 0);
+  }
+
+  const initialValue = Math.max(
+    0,
+    Number(
+      (await fetchBusuanziPagePVValue(
+        hostSanitized,
+        pathSanitized,
+        hostOriginal,
+      )) || 0,
+    ),
   );
-}
+  const result = Number(
+    await kv.eval(
+      INITIALIZE_PAGE_SCRIPT,
+      [
+        pageKey,
+        pageInventoryKey(hostSanitized),
+        pageInventoryReadyKey(hostSanitized),
+        pageMaintenanceKey(hostSanitized),
+      ],
+      [
+        String(initialValue),
+        String(EXPIRATION_TIME),
+        pathSanitized,
+        String(MAX_TRACKED_PAGES_PER_HOST),
+      ],
+    ),
+  );
 
-async function scanStoredPageKeys(hostSanitized: string): Promise<string[]> {
-  let cursor = 0;
-  const pageKeys: string[] = [];
-
-  do {
-    const [nextCursor, scannedKeys] = await kv.scan(cursor, {
-      match: `pv:page:${hostSanitized}:*`,
-      count: PAGE_SCAN_COUNT,
-    });
-
-    pageKeys.push(...(scannedKeys as string[]));
-    cursor = Number(nextCursor || 0);
-  } while (cursor !== 0);
-
-  return pageKeys;
+  return result < 0 ? null : result;
 }
 
 async function initializeSiteUVCount(
   hostSanitized: string,
   hostOriginal: string,
 ): Promise<number> {
-  return initializeCounterValue(
-    getSiteUVCountKey(hostSanitized),
-    async () =>
-      Number((await fetchBusuanziSiteUVValue(hostSanitized, hostOriginal)) || 0),
+  return initializeCounterValue(getSiteUVCountKey(hostSanitized), async () =>
+    Number((await fetchBusuanziSiteUVValue(hostSanitized, hostOriginal)) || 0),
   );
 }
 
@@ -177,29 +241,7 @@ export function sanitizeUrlPath(host: string, path: string): SanitizedUrl {
 export async function getStoredPagePaths(host: string): Promise<string[]> {
   const sanitized = sanitizeUrlPath(host, "");
   const hostSanitized = sanitized.host;
-  const inventoryKey = getPageInventoryKey(hostSanitized);
-
-  if (await kv.exists(inventoryKey)) {
-    const pagePaths = await kv.smembers<string[]>(inventoryKey);
-    return Array.from(new Set((pagePaths || []).map(String)));
-  }
-
-  const prefix = `pv:page:${hostSanitized}:`;
-  const pageKeys = await scanStoredPageKeys(hostSanitized);
-  const pagePaths = Array.from(
-    new Set(
-      pageKeys.map((key) => key.substring(prefix.length)).filter(Boolean),
-    ),
-  );
-
-  if (pagePaths.length > 0) {
-    await Promise.all([
-      kv.sadd(inventoryKey, ...(pagePaths as [string, ...string[]])),
-      kv.expire(inventoryKey, EXPIRATION_TIME),
-    ]);
-  }
-
-  return pagePaths;
+  return getTrackedPagePaths(kv, hostSanitized);
 }
 
 /**
@@ -214,7 +256,7 @@ export async function pruneStoredPagePaths(
   }
 
   const sanitized = sanitizeUrlPath(host, "");
-  await kv.srem(getPageInventoryKey(sanitized.host), ...paths);
+  await kv.srem(pageInventoryKey(sanitized.host), ...paths);
 }
 
 /**
@@ -224,18 +266,19 @@ export async function setPagePVCount(
   host: string,
   path: string,
   pageViews: number,
-): Promise<number> {
+): Promise<number | null> {
   const sanitized = sanitizeUrlPath(host, path);
   const hostSanitized = sanitized.host;
   const pathSanitized = sanitized.path;
-  const pageKey = `pv:page:${hostSanitized}:${pathSanitized}`;
   const normalizedValue = Math.max(0, Number(pageViews || 0));
 
-  await Promise.all([
-    kv.set(pageKey, normalizedValue),
-    kv.expire(pageKey, EXPIRATION_TIME),
-    addStoredPageToInventory(hostSanitized, pathSanitized),
+  const stored = await setPagePVCounts(hostSanitized, [
+    { path: pathSanitized, views: normalizedValue },
   ]);
+  if (!stored) {
+    logPageLimit(hostSanitized, pathSanitized);
+    return null;
+  }
 
   return normalizedValue;
 }
@@ -315,11 +358,20 @@ export async function fetchPagePVHistory(
     const sanitized = sanitizeUrlPath(host, path);
     const hostSanitized = sanitized.host;
     const pathSanitized = sanitized.path;
+
+    if (!(await admitPage(hostSanitized, pathSanitized))) {
+      logPageLimit(hostSanitized, pathSanitized);
+      return 0;
+    }
+
     const result = await initializePagePVCount(
       hostSanitized,
       pathSanitized,
       host,
     );
+    if (result === null) {
+      return 0;
+    }
 
     logger.debug(
       `Page PV for host: https://${hostSanitized}${pathSanitized}, page_pv: ${result}`,
@@ -347,18 +399,44 @@ export async function incrementPagePV(
     const hostSanitized = sanitized.host;
     const pathSanitized = sanitized.path;
 
-    await initializePagePVCount(hostSanitized, pathSanitized, host);
+    if (!(await admitPage(hostSanitized, pathSanitized))) {
+      logPageLimit(hostSanitized, pathSanitized);
+      return 0;
+    }
+
+    const initialValue = await initializePagePVCount(
+      hostSanitized,
+      pathSanitized,
+      host,
+    );
+    if (initialValue === null) {
+      return 0;
+    }
 
     logger.debug(
       `Updating page PV for host: https://${hostSanitized}${pathSanitized}`,
     );
     const pageKey = `pv:page:${hostSanitized}:${pathSanitized}`;
 
-    const [pagePV] = await Promise.all([
-      kv.incr(pageKey),
-      kv.expire(pageKey, EXPIRATION_TIME),
-      addStoredPageToInventory(hostSanitized, pathSanitized),
-    ]);
+    const pagePV = Number(
+      await kv.eval(
+        INCREMENT_PAGE_SCRIPT,
+        [
+          pageKey,
+          pageInventoryKey(hostSanitized),
+          pageInventoryReadyKey(hostSanitized),
+          pageMaintenanceKey(hostSanitized),
+        ],
+        [
+          String(EXPIRATION_TIME),
+          pathSanitized,
+          String(MAX_TRACKED_PAGES_PER_HOST),
+        ],
+      ),
+    );
+    if (pagePV < 0) {
+      return 0;
+    }
 
     logger.debug(
       `Page PV updated for host: https://${hostSanitized}${pathSanitized}, page_pv: ${pagePV}`,

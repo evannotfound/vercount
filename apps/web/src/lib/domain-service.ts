@@ -6,6 +6,7 @@ import {
   updateTotalUV,
   fetchSiteUVHistory,
   getStoredPagePaths,
+  PAGE_TRACKING_LIMIT_MESSAGE,
   pruneStoredPagePaths,
   setPagePVCount,
 } from "@/utils/counter";
@@ -472,7 +473,14 @@ export const domainService = {
 
       // Store page view in Redis only
       if (pageViews !== undefined) {
-        await setPagePVCount(domain.name, normalizedPath, pageViews);
+        const storedValue = await setPagePVCount(
+          domain.name,
+          normalizedPath,
+          pageViews,
+        );
+        if (storedValue === null) {
+          return { success: false, message: PAGE_TRACKING_LIMIT_MESSAGE };
+        }
       }
 
       return {
@@ -510,7 +518,14 @@ export const domainService = {
       }
 
       // Update the page view in Redis
-      await setPagePVCount(normalizedDomain, normalizedPath, pageViews);
+      const storedValue = await setPagePVCount(
+        normalizedDomain,
+        normalizedPath,
+        pageViews,
+      );
+      if (storedValue === null) {
+        return { success: false, message: PAGE_TRACKING_LIMIT_MESSAGE };
+      }
 
       return { success: true, message: "Page view counter updated" };
     } catch (error) {

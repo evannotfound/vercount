@@ -12,12 +12,110 @@ import (
 )
 
 const (
-	ExpirationTime         int64 = 60 * 60 * 24 * 30 * 3
-	expirationTTL                = time.Duration(ExpirationTime) * time.Second
-	siteUVCountKeyPrefix         = "uv:site:count:"
-	pageInventoryKeyPrefix       = "pv:page:index:"
-	maxTrackedPathLength         = 200
+	ExpirationTime              int64 = 60 * 60 * 24 * 30 * 3
+	expirationTTL                     = time.Duration(ExpirationTime) * time.Second
+	siteUVCountKeyPrefix              = "uv:site:count:"
+	pageInventoryKeyPrefix            = "pv:page:index:"
+	pageInventoryReadyKeyPrefix       = "pv:page:ready:"
+	pageMaintenanceKeyPrefix          = "repair:page:lock:"
+	pageAdmissionRateKeyPrefix        = "pv:page:admission:"
+	maxTrackedPathLength              = 200
+	MaxTrackedPagesPerHost            = 10_000
+	MaxNewPagesPerHostPerHour         = 100
+	pageAdmissionWindowSeconds        = 60 * 60
 )
+
+var admitPageScript = redis.NewScript(`
+if redis.call("EXISTS", KEYS[3]) == 1 then
+  return 0
+end
+if redis.call("SISMEMBER", KEYS[1], ARGV[1]) == 1 then
+  if redis.call("SCARD", KEYS[1]) <= tonumber(ARGV[2]) then
+    redis.call("EXPIRE", KEYS[1], ARGV[3])
+    if redis.call("EXISTS", KEYS[2]) == 1 then
+      redis.call("EXPIRE", KEYS[2], ARGV[3])
+    end
+  end
+  return 1
+end
+if redis.call("EXISTS", KEYS[5]) == 1 then
+  if redis.call("SCARD", KEYS[1]) < tonumber(ARGV[2]) then
+    redis.call("SADD", KEYS[1], ARGV[1])
+  end
+  if redis.call("SCARD", KEYS[1]) <= tonumber(ARGV[2]) then
+    redis.call("EXPIRE", KEYS[1], ARGV[3])
+    if redis.call("EXISTS", KEYS[2]) == 1 then
+      redis.call("EXPIRE", KEYS[2], ARGV[3])
+    end
+  end
+  return 1
+end
+if redis.call("SCARD", KEYS[1]) >= tonumber(ARGV[2]) then
+  return 0
+end
+local admitted = tonumber(redis.call("GET", KEYS[4]) or "0")
+if admitted >= tonumber(ARGV[4]) then
+  return 0
+end
+redis.call("SADD", KEYS[1], ARGV[1])
+redis.call("EXPIRE", KEYS[1], ARGV[3])
+local newAdmitted = redis.call("INCR", KEYS[4])
+if newAdmitted == 1 then
+  redis.call("EXPIRE", KEYS[4], ARGV[5])
+end
+if redis.call("EXISTS", KEYS[2]) == 1 then
+  redis.call("EXPIRE", KEYS[2], ARGV[3])
+end
+return 1
+`)
+
+var storePageScript = redis.NewScript(`
+if redis.call("EXISTS", KEYS[4]) == 1 then
+  return -1
+end
+local current = redis.call("GET", KEYS[1])
+if current then
+  return tonumber(current)
+end
+if redis.call("SISMEMBER", KEYS[2], ARGV[3]) == 0 then
+  if redis.call("SCARD", KEYS[2]) >= tonumber(ARGV[4]) then
+    return -1
+  end
+  redis.call("SADD", KEYS[2], ARGV[3])
+end
+redis.call("SET", KEYS[1], ARGV[1], "EX", ARGV[2])
+if redis.call("SCARD", KEYS[2]) <= tonumber(ARGV[4]) then
+  redis.call("EXPIRE", KEYS[2], ARGV[2])
+  if redis.call("EXISTS", KEYS[3]) == 1 then
+    redis.call("EXPIRE", KEYS[3], ARGV[2])
+  end
+end
+return tonumber(ARGV[1])
+`)
+
+var incrementPageScript = redis.NewScript(`
+if redis.call("EXISTS", KEYS[4]) == 1 then
+  return -1
+end
+local pageExists = redis.call("EXISTS", KEYS[1])
+if redis.call("SISMEMBER", KEYS[2], ARGV[2]) == 0 then
+  if pageExists == 0 and redis.call("SCARD", KEYS[2]) >= tonumber(ARGV[3]) then
+    return -1
+  end
+  if redis.call("SCARD", KEYS[2]) < tonumber(ARGV[3]) then
+    redis.call("SADD", KEYS[2], ARGV[2])
+  end
+end
+local count = redis.call("INCR", KEYS[1])
+redis.call("EXPIRE", KEYS[1], ARGV[1])
+if redis.call("SCARD", KEYS[2]) <= tonumber(ARGV[3]) then
+  redis.call("EXPIRE", KEYS[2], ARGV[1])
+  if redis.call("EXISTS", KEYS[3]) == 1 then
+    redis.call("EXPIRE", KEYS[3], ARGV[1])
+  end
+end
+return count
+`)
 
 type Logger interface {
 	Debug(message string, data any)
@@ -80,9 +178,21 @@ func (s *Service) FetchSitePV(ctx context.Context, target Target) (int64, error)
 }
 
 func (s *Service) FetchPagePV(ctx context.Context, target Target) (int64, error) {
-	count, err := s.initPagePV(ctx, target)
+	admitted, err := s.admitPage(ctx, target)
 	if err != nil {
 		return 0, err
+	}
+	if !admitted {
+		s.logPageLimit(target)
+		return 0, nil
+	}
+
+	count, available, err := s.initPagePV(ctx, target)
+	if err != nil {
+		return 0, err
+	}
+	if !available {
+		return 0, nil
 	}
 
 	s.log.Debug("page PV read", counterLogFields("counter.page_pv.read", map[string]any{"host": target.Host, "target_path": target.Path, "page_pv": count}))
@@ -114,25 +224,39 @@ func (s *Service) IncrementSitePV(ctx context.Context, target Target) (int64, er
 }
 
 func (s *Service) IncrementPagePV(ctx context.Context, target Target) (int64, error) {
-	if _, err := s.initPagePV(ctx, target); err != nil {
-		return 0, err
-	}
-
-	var countCmd *redis.IntCmd
-	_, err := s.redis.Pipelined(ctx, func(pipe redis.Pipeliner) error {
-		countCmd = pipe.Incr(ctx, pagePVKey(target))
-		pipe.Expire(ctx, pagePVKey(target), expirationTTL)
-		pipe.SAdd(ctx, pageInventoryKey(target.Host), target.Path)
-		pipe.Expire(ctx, pageInventoryKey(target.Host), expirationTTL)
-		return nil
-	})
+	admitted, err := s.admitPage(ctx, target)
 	if err != nil {
 		return 0, err
 	}
+	if !admitted {
+		s.logPageLimit(target)
+		return 0, nil
+	}
 
-	count, err := countCmd.Result()
+	if _, available, err := s.initPagePV(ctx, target); err != nil {
+		return 0, err
+	} else if !available {
+		return 0, nil
+	}
+
+	count, err := incrementPageScript.Run(
+		ctx,
+		s.redis,
+		[]string{
+			pagePVKey(target),
+			pageInventoryKey(target.Host),
+			pageInventoryReadyKey(target.Host),
+			pageMaintenanceKey(target.Host),
+		},
+		ExpirationTime,
+		target.Path,
+		MaxTrackedPagesPerHost,
+	).Int64()
 	if err != nil {
 		return 0, err
+	}
+	if count < 0 {
+		return 0, nil
 	}
 
 	s.log.Debug("page PV updated", counterLogFields("counter.page_pv.updated", map[string]any{"host": target.Host, "target_path": target.Path, "page_pv": count}))
@@ -196,24 +320,38 @@ func (s *Service) initSitePV(ctx context.Context, target Target) (int64, error) 
 	return count, nil
 }
 
-func (s *Service) initPagePV(ctx context.Context, target Target) (int64, error) {
+func (s *Service) initPagePV(ctx context.Context, target Target) (int64, bool, error) {
 	count, found, err := s.readCount(ctx, pagePVKey(target))
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if found {
-		return count, nil
+		return count, true, nil
 	}
 
 	count = s.fetchBusuanziPagePV(ctx, target)
-	if err := s.storeCount(ctx, pagePVKey(target), count); err != nil {
-		return 0, err
+	count, err = storePageScript.Run(
+		ctx,
+		s.redis,
+		[]string{
+			pagePVKey(target),
+			pageInventoryKey(target.Host),
+			pageInventoryReadyKey(target.Host),
+			pageMaintenanceKey(target.Host),
+		},
+		count,
+		ExpirationTime,
+		target.Path,
+		MaxTrackedPagesPerHost,
+	).Int64()
+	if err != nil {
+		return 0, false, err
 	}
-	if err := s.rememberPage(ctx, target); err != nil {
-		return 0, err
+	if count < 0 {
+		return 0, false, nil
 	}
 
-	return count, nil
+	return count, true, nil
 }
 
 func (s *Service) initSiteUV(ctx context.Context, target Target) (int64, error) {
@@ -253,13 +391,36 @@ func (s *Service) storeCount(ctx context.Context, key string, count int64) error
 	return s.redis.Set(ctx, key, count, expirationTTL).Err()
 }
 
-func (s *Service) rememberPage(ctx context.Context, target Target) error {
-	_, err := s.redis.Pipelined(ctx, func(pipe redis.Pipeliner) error {
-		pipe.SAdd(ctx, pageInventoryKey(target.Host), target.Path)
-		pipe.Expire(ctx, pageInventoryKey(target.Host), expirationTTL)
-		return nil
-	})
-	return err
+func (s *Service) admitPage(ctx context.Context, target Target) (bool, error) {
+	result, err := admitPageScript.Run(
+		ctx,
+		s.redis,
+		[]string{
+			pageInventoryKey(target.Host),
+			pageInventoryReadyKey(target.Host),
+			pageMaintenanceKey(target.Host),
+			pageAdmissionRateKey(target.Host),
+			pagePVKey(target),
+		},
+		target.Path,
+		MaxTrackedPagesPerHost,
+		ExpirationTime,
+		MaxNewPagesPerHostPerHour,
+		pageAdmissionWindowSeconds,
+	).Int()
+	if err != nil {
+		return false, err
+	}
+
+	return result == 1, nil
+}
+
+func (s *Service) logPageLimit(target Target) {
+	s.log.Warn("page tracking limit reached", counterLogFields("counter.page.limit_reached", map[string]any{
+		"host":        target.Host,
+		"target_path": target.Path,
+		"limit":       MaxTrackedPagesPerHost,
+	}))
 }
 
 func siteUVKey(host string) string {
@@ -276,6 +437,18 @@ func pagePVKey(target Target) string {
 
 func pageInventoryKey(host string) string {
 	return pageInventoryKeyPrefix + host
+}
+
+func pageInventoryReadyKey(host string) string {
+	return pageInventoryReadyKeyPrefix + host
+}
+
+func pageMaintenanceKey(host string) string {
+	return pageMaintenanceKeyPrefix + host
+}
+
+func pageAdmissionRateKey(host string) string {
+	return pageAdmissionRateKeyPrefix + host
 }
 
 func NormalizeTarget(host string, path string) Target {

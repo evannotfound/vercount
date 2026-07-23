@@ -1,12 +1,14 @@
 import { NextRequest } from "next/server";
 import { getServerSession } from "@/lib/auth";
 import logger from "@/lib/logger";
-import { successResponse, ApiErrors } from "@/lib/api-response";
+import { successResponse, ApiErrors, errorResponse } from "@/lib/api-response";
 import kv from "@/lib/kv";
 import {
-  setPagePVCount,
+  setPagePVCounts,
   updateTotalUV,
   EXPIRATION_TIME,
+  MAX_TRACKED_PAGES_PER_HOST,
+  PAGE_TRACKING_LIMIT_MESSAGE,
 } from "@/utils/counter";
 import { domainService } from "@/lib/domain-service";
 import { db } from "@/db";
@@ -47,6 +49,15 @@ export async function POST(req: NextRequest) {
     // Save the counter values to Redis
     const hostSanitized = domain.name;
 
+    if (pageViews && Array.isArray(pageViews)) {
+      const stored = await setPagePVCounts(hostSanitized, pageViews);
+      if (!stored) {
+        return errorResponse(PAGE_TRACKING_LIMIT_MESSAGE, 409, {
+          limit: MAX_TRACKED_PAGES_PER_HOST,
+        });
+      }
+    }
+
     // Update site PV in Redis
     await kv.set(`pv:site:${hostSanitized}`, sitePv || 0);
     await kv.expire(`pv:site:${hostSanitized}`, EXPIRATION_TIME); // 3 months
@@ -54,19 +65,6 @@ export async function POST(req: NextRequest) {
     // Update site UV if provided
     if (siteUv !== undefined) {
       await updateTotalUV(hostSanitized, siteUv);
-    }
-
-    // Update page views in Redis
-    if (pageViews && Array.isArray(pageViews)) {
-      const pageViewPromises = pageViews.map(
-        async (pv: { path: string; views: number }) => {
-          await setPagePVCount(hostSanitized, pv.path, pv.views || 0);
-
-          return { path: pv.path, views: pv.views };
-        },
-      );
-
-      await Promise.all(pageViewPromises);
     }
 
     logger.info("Domain counters updated", {

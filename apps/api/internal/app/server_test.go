@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -274,6 +275,68 @@ func TestV2PostRouteKeepsEnvelopeResponseShape(t *testing.T) {
 	data, ok := payload["data"].(map[string]any)
 	if !ok || data["site_uv"] == nil {
 		t.Fatalf("expected data envelope, got %#v", payload)
+	}
+}
+
+func TestOverLimitPostRoutesKeepSiteCountersAndResponseShapes(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		path     string
+		envelope bool
+	}{
+		{name: "legacy", path: "/log"},
+		{name: "v1", path: "/api/v1/log"},
+		{name: "v2", path: "/api/v2/log", envelope: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			redisServer := mustStartMiniRedis(t)
+			client := redis.NewClient(&redis.Options{Addr: redisServer.Addr()})
+			t.Cleanup(func() { _ = client.Close() })
+			seedOverLimitNamespace(t, client, "example.com")
+			handler := newTestHandler(t, redisServer.Addr())
+
+			recorder := httptest.NewRecorder()
+			request := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(`{"url":"https://example.com/denied","isNewUv":true}`))
+			request.Header.Set("Content-Type", "application/json")
+			request.RemoteAddr = "203.0.113.50:1234"
+			handler.ServeHTTP(recorder, request)
+
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("expected 200, got %d", recorder.Code)
+			}
+
+			var payload map[string]any
+			if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
+				t.Fatalf("unmarshal response: %v", err)
+			}
+			data := payload
+			if tc.envelope {
+				if payload["status"] != "success" {
+					t.Fatalf("expected v2 success envelope, got %#v", payload)
+				}
+				var ok bool
+				data, ok = payload["data"].(map[string]any)
+				if !ok {
+					t.Fatalf("expected v2 data envelope, got %#v", payload)
+				}
+			} else if _, hasStatus := payload["status"]; hasStatus {
+				t.Fatalf("expected plain response, got %#v", payload)
+			}
+
+			for field, want := range map[string]float64{"site_uv": 6, "site_pv": 11, "page_pv": 0} {
+				if data[field] != want {
+					t.Fatalf("expected %s=%v, got %#v", field, want, data[field])
+				}
+			}
+
+			exists, err := client.Exists(context.Background(), "pv:page:example.com:/denied").Result()
+			if err != nil {
+				t.Fatalf("check denied page key: %v", err)
+			}
+			if exists != 0 {
+				t.Fatalf("expected denied page key not to exist")
+			}
+		})
 	}
 }
 
@@ -736,6 +799,29 @@ func seedTrackedNamespace(t *testing.T, client *redis.Client, host string, path 
 		if err := client.Set(ctx, key, value, 0).Err(); err != nil {
 			t.Fatalf("seed %s: %v", key, err)
 		}
+	}
+	if err := client.SAdd(ctx, "pv:page:index:"+host, path).Err(); err != nil {
+		t.Fatalf("seed page inventory: %v", err)
+	}
+}
+
+func seedOverLimitNamespace(t *testing.T, client *redis.Client, host string) {
+	t.Helper()
+	ctx := context.Background()
+
+	if err := client.Set(ctx, "uv:site:count:"+host, 5, 0).Err(); err != nil {
+		t.Fatalf("seed site UV: %v", err)
+	}
+	if err := client.Set(ctx, "pv:site:"+host, 10, 0).Err(); err != nil {
+		t.Fatalf("seed site PV: %v", err)
+	}
+
+	members := make([]any, counter.MaxTrackedPagesPerHost)
+	for index := range members {
+		members[index] = fmt.Sprintf("/seed-%d", index)
+	}
+	if err := client.SAdd(ctx, "pv:page:index:"+host, members...).Err(); err != nil {
+		t.Fatalf("seed page inventory: %v", err)
 	}
 }
 

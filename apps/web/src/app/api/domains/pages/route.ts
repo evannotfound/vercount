@@ -3,7 +3,11 @@ import { getServerSession } from "@/lib/auth";
 import logger from "@/lib/logger";
 import { successResponse, ApiErrors } from "@/lib/api-response";
 import kv from "@/lib/kv";
-import { getStoredPagePaths, pruneStoredPagePaths } from "@/utils/counter";
+import {
+  getStoredPagePaths,
+  MAX_TRACKED_PAGES_PER_HOST,
+  pruneStoredPagePaths,
+} from "@/utils/counter";
 import { safeDecodeURIComponent } from "@/utils/url";
 import { db } from "@/db";
 import { domains } from "@/db/schema";
@@ -69,6 +73,7 @@ export async function GET(req: NextRequest) {
 
     return successResponse({
       paths,
+      trackingLimit: MAX_TRACKED_PAGES_PER_HOST,
       decodedPaths: paths.map((path) => ({
         original: path,
         decoded: safeDecodeURIComponent(path),

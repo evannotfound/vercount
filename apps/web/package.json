@@ -10,6 +10,7 @@
     "prestart": "pnpm --dir ../../packages/react build",
     "start": "node ./scripts/build-client.mjs && next start",
     "lint": "eslint .",
+    "test:counter": "tsx --test src/utils/page-tracking.test.ts",
     "db:generate": "pnpm exec drizzle-kit generate",
     "db:migrate": "pnpm exec drizzle-kit migrate"
   },
