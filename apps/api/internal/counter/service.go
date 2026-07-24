@@ -20,7 +20,7 @@ const (
 	pageMaintenanceKeyPrefix          = "repair:page:lock:"
 	pageAdmissionRateKeyPrefix        = "pv:page:admission:"
 	maxTrackedPathLength              = 200
-	MaxTrackedPagesPerHost            = 10_000
+	MaxTrackedPagesPerHost            = 50_000
 	MaxNewPagesPerHostPerHour         = 100
 	pageAdmissionWindowSeconds        = 60 * 60
 )
