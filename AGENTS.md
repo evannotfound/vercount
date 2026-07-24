@@ -27,10 +27,11 @@
 - Public counter client source is `apps/web/src/lib/client.js`.
 - The Go service under `apps/api/` owns the public `events.vercount.one` surface for `/js`, `/log`, `/api/v1/log`, and `/api/v2/log`.
 - The Next.js app still contains the existing counter utilities and dashboard/domain flows under `apps/web/src/**`.
-- `v1` is the legacy plain-JSON API; `v2` uses the standardized envelope from `apps/web/src/lib/api-response.ts`.
+- Authenticated dashboard JSON endpoints use the Better Call router under `apps/web/src/lib/api` mounted by `apps/web/src/app/api/[...path]/route.ts`; dashboard callers use the inferred client from `apps/web/src/lib/api/client.ts`.
+- `v1` is the legacy plain-JSON API; the Next.js `v2` compatibility handler keeps its standardized envelope local to `apps/web/src/app/api/v2/log/route.ts`.
 - Counter state lives in Upstash Redis via `apps/web/src/lib/kv.ts` and `apps/web/src/utils/counter.ts`. Domain ownership/auth data lives in Postgres via Drizzle in `apps/web/src/db/*`.
 - `apps/web/src/utils/counter.ts` lazily initializes counters from Busuanzi on first access. Be careful not to bypass that initialization path when changing counter logic.
-- Domain verification and analytics logic are centered in `apps/web/src/lib/domain-service.ts` and the `/api/domains/*` routes.
+- Domain verification and analytics logic are centered in `apps/web/src/lib/domain-service.ts` and `apps/web/src/lib/api/endpoints/domains.ts`.
 - The React hook package lives in `packages/react` and is consumed by the app via the workspace package name `@vercount/react`.
 
 ## Behavioral Gotchas

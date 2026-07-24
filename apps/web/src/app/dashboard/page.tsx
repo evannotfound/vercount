@@ -23,6 +23,11 @@ import {
 	TrendingUp,
 } from "lucide-react";
 import DashboardHeader from "@/components/dashboard/dashboard-header";
+import {
+	apiClient,
+	requireApiClientData,
+	throwApiClientError,
+} from "@/lib/api/client";
 import { safeDecodeURIComponent } from "@/utils/url";
 import { SiGithub } from "@icons-pack/react-simple-icons";
 // Types
@@ -127,17 +132,10 @@ export default function Dashboard() {
 	const fetchDomains = async () => {
 		try {
 			setDomainsLoading(true);
-			const response = await fetch("/api/domains");
-
-			if (!response.ok) {
-				throw new Error("Failed to fetch domains");
-			}
-
-			const resData = await response.json();
-
-			if (resData.status === "success") {
-				setDomains(resData.data.domains);
-			}
+			const result = await apiClient("/domains");
+			throwApiClientError(result.error);
+			const data = requireApiClientData(result.data);
+			setDomains(data.domains);
 		} catch (error) {
 			console.error("Error fetching domains:", error);
 			toast.error("Failed to load domains");

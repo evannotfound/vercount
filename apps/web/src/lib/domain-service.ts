@@ -163,10 +163,10 @@ export const domainService = {
   /**
    * Verify a domain using a verification code
    */
-  async verifyDomain(domainId: string, verificationCode: string) {
+  async verifyDomain(userId: string, domainId: string) {
     try {
       const domain = await db.query.domains.findFirst({
-        where: eq(domains.id, domainId),
+        where: and(eq(domains.id, domainId), eq(domains.userId, userId)),
       });
 
       if (!domain) {
@@ -184,7 +184,7 @@ export const domainService = {
         return await this.verifyDomainViaDNS(domain);
       }
     } catch (error) {
-      logger.error("Error verifying domain", { error, domainId });
+      logger.error("Error verifying domain", { error, userId, domainId });
       return { success: false, message: "Failed to verify domain" };
     }
   },

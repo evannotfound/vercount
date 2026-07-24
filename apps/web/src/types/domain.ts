@@ -1,7 +1,10 @@
-export enum VerificationType {
-  DNS = 'DNS',
-  FILE = 'FILE'
-}
+export const VerificationType = {
+  DNS: "DNS",
+  FILE: "FILE",
+} as const;
+
+export type VerificationType =
+  (typeof VerificationType)[keyof typeof VerificationType];
 
 export interface Domain {
   id: string;

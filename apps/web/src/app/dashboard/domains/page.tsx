@@ -11,6 +11,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import { HomeIcon, Globe, ArrowRight } from "lucide-react";
 import DashboardHeader from "@/components/dashboard/dashboard-header";
+import {
+  apiClient,
+  requireApiClientData,
+  throwApiClientError,
+} from "@/lib/api/client";
 import { safeDecodeURIComponent } from "@/utils/url";
 import { VerificationType } from "@/types/domain";
 import {
@@ -65,19 +70,10 @@ export default function DomainsPage() {
   const fetchDomains = async () => {
     try {
       setDomainsLoading(true);
-      const response = await fetch("/api/domains");
-      
-      const data = await response.json();
-      
-      if (!response.ok) {
-        throw new Error(data.message || "Failed to fetch domains");
-      }
-      
-      if (data.status === "success") {
-        setDomains(data.data.domains);
-      } else {
-        throw new Error(data.message || "Failed to fetch domains");
-      }
+      const result = await apiClient("/domains");
+      throwApiClientError(result.error);
+      const data = requireApiClientData(result.data);
+      setDomains(data.domains);
     } catch (error) {
       console.error("Error fetching domains:", error);
       toast.error("Failed to load domains");
@@ -97,29 +93,16 @@ export default function DomainsPage() {
     
     try {
       setAddingDomain(true);
-      const response = await fetch("/api/domains", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
+      const result = await apiClient("@post/domains", {
+        body: {
+          domain: newDomain,
         },
-        body: JSON.stringify({ 
-          domain: newDomain
-        }),
       });
-      
-      const data = await response.json();
-      
-      if (!response.ok) {
-        throw new Error(data.message || "Failed to add domain");
-      }
-      
-      if (data.status === "success") {
-        toast.success(data.message || "Domain added successfully");
-        setNewDomain("");
-        fetchDomains();
-      } else {
-        throw new Error(data.message || "Failed to add domain");
-      }
+      throwApiClientError(result.error);
+      const data = requireApiClientData(result.data);
+      toast.success(data.message);
+      setNewDomain("");
+      fetchDomains();
     } catch (error) {
       console.error("Error adding domain:", error);
       toast.error(error instanceof Error ? error.message : "Failed to add domain");
@@ -138,46 +121,29 @@ export default function DomainsPage() {
     // Get the selected verification method for this domain
     const selectedMethod = domainVerificationTabs[domainId] || domain.verificationType;
     
-    // Update domain's verification method if it's different from the stored one
-    if (selectedMethod !== domain.verificationType) {
-      try {
-        await fetch("/api/domains/verification-method", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
+    const verifyPromise = async () => {
+      if (selectedMethod !== domain.verificationType) {
+        const methodResult = await apiClient(
+          "@post/domains/verification-method",
+          {
+            body: {
+              domainId: domain.id,
+              verificationType: selectedMethod,
+            },
           },
-          body: JSON.stringify({
-            domainId: domain.id,
-            verificationType: selectedMethod,
-          }),
-        });
-      } catch (error) {
-        console.error("Failed to update verification method:", error);
+        );
+        throwApiClientError(methodResult.error);
+        requireApiClientData(methodResult.data);
       }
-    }
 
-    // For unverified domains, try to verify using selected method
-    const verifyPromise = () => 
-      fetch("/api/domains/verify", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
+      const result = await apiClient("@post/domains/verify", {
+        body: {
           domainId: domain.id,
-          verificationCode: domain.verificationCode,
-        }),
-      })
-      .then(async res => {
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.message || "Verification failed");
-        }
-        if (data.status !== "success") {
-          throw new Error(data.message || "Verification failed");
-        }
-        return data;
+        },
       });
+      throwApiClientError(result.error);
+      return requireApiClientData(result.data);
+    };
     
     const loadingMessage = selectedMethod === VerificationType.DNS ? "Checking DNS records..." : "Checking verification file...";
     
@@ -208,18 +174,15 @@ export default function DomainsPage() {
     if (!domainToUnlink) return;
     
     try {
-      const response = await fetch(`/api/domains/unlink?id=${domainToUnlink}`, {
-        method: "POST",
+      const result = await apiClient("@post/domains/unlink", {
+        query: {
+          id: domainToUnlink,
+        },
       });
-      
-      const data = await response.json();
-      
-      if (response.ok && data.status === "success") {
-        toast.success(data.message || "Domain unlinked successfully");
-        fetchDomains(); // Refresh the domains list
-      } else {
-        throw new Error(data.message || "Failed to unlink domain");
-      }
+      throwApiClientError(result.error);
+      const data = requireApiClientData(result.data);
+      toast.success(data.message);
+      fetchDomains(); // Refresh the domains list
     } catch (error) {
       console.error("Error unlinking domain:", error);
       toast.error(error instanceof Error ? error.message : "Failed to unlink domain");

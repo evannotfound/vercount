@@ -8,14 +8,49 @@ import {
 } from "@/utils/counter";
 import logger from "@/lib/logger";
 import { NextRequest } from "next/server";
-import { successResponse, ApiErrors, errorResponse } from "@/lib/api-response";
 import { checkRateLimit } from "@/lib/rate-limit";
+
+function v2Success<T>(
+  data: T,
+  message: string,
+  status = 200,
+  headers?: Record<string, string>,
+) {
+  return Response.json(
+    {
+      status: "success",
+      message,
+      data,
+    },
+    { status, headers },
+  );
+}
+
+function v2Error(
+  message: string,
+  code: number,
+  details?: Record<string, unknown>,
+) {
+  return Response.json(
+    {
+      status: "error",
+      message,
+      code,
+      ...(details ? { details } : {}),
+    },
+    { status: code },
+  );
+}
+
+function v2BadRequest(message: string) {
+  return v2Error(message, 400);
+}
 
 export async function GET(req: NextRequest) {
   // Check rate limit first
   const rateLimitResult = await checkRateLimit(req);
   if (!rateLimitResult.success) {
-    return errorResponse(rateLimitResult.error || "Rate limit exceeded", 429, {
+    return v2Error(rateLimitResult.error || "Rate limit exceeded", 429, {
       limit: rateLimitResult.limit,
       remaining: rateLimitResult.remaining,
     });
@@ -26,7 +61,7 @@ export async function GET(req: NextRequest) {
 
   if (!targetUrl) {
     logger.warn(`GET request with missing URL parameter`, { status: 400 });
-    return ApiErrors.badRequest("Missing url parameter");
+    return v2BadRequest("Missing url parameter");
   }
 
   // Validate URL format
@@ -38,7 +73,7 @@ export async function GET(req: NextRequest) {
       logger.warn(`Invalid URL protocol: ${parsedUrl.protocol}`, {
         status: 400,
       });
-      return successResponse(
+      return v2Success(
         {
           site_uv: 0,
           site_pv: 0,
@@ -52,7 +87,7 @@ export async function GET(req: NextRequest) {
     // Check if host is empty
     if (!parsedUrl.host) {
       logger.warn(`Invalid URL host: empty`, { status: 400 });
-      return successResponse(
+      return v2Success(
         {
           site_uv: 0,
           site_pv: 0,
@@ -81,7 +116,7 @@ export async function GET(req: NextRequest) {
       pagePV,
     });
 
-    return successResponse(
+    return v2Success(
       {
         site_uv: siteUV,
         site_pv: sitePV,
@@ -91,7 +126,7 @@ export async function GET(req: NextRequest) {
     );
   } catch (error) {
     logger.warn(`Invalid URL format: ${targetUrl}`, { status: 400, error });
-    return successResponse(
+    return v2Success(
       {
         site_uv: 0,
         site_pv: 0,
@@ -107,7 +142,7 @@ export async function POST(req: NextRequest) {
   // Check rate limit first
   const rateLimitResult = await checkRateLimit(req);
   if (!rateLimitResult.success) {
-    return errorResponse(rateLimitResult.error || "Rate limit exceeded", 429, {
+    return v2Error(rateLimitResult.error || "Rate limit exceeded", 429, {
       limit: rateLimitResult.limit,
       remaining: rateLimitResult.remaining,
     });
@@ -117,7 +152,7 @@ export async function POST(req: NextRequest) {
 
   if (!data.url) {
     logger.warn(`POST request with missing URL`, { status: 400 });
-    return ApiErrors.badRequest("Missing url");
+    return v2BadRequest("Missing url");
   }
 
   // Validate URL format
@@ -127,7 +162,7 @@ export async function POST(req: NextRequest) {
     // Check if it's a file:// URL or other non-http(s) protocol
     if (!url.protocol.startsWith("http")) {
       logger.warn(`Invalid URL protocol: ${url.protocol}`, { status: 400 });
-      return successResponse(
+      return v2Success(
         {
           site_uv: 0,
           site_pv: 0,
@@ -141,7 +176,7 @@ export async function POST(req: NextRequest) {
     // Check if host is empty
     if (!url.host) {
       logger.warn(`Invalid URL host: empty`, { status: 400 });
-      return successResponse(
+      return v2Success(
         {
           site_uv: 0,
           site_pv: 0,
@@ -153,7 +188,7 @@ export async function POST(req: NextRequest) {
     }
   } catch (error) {
     logger.warn(`Invalid URL format: ${data.url}`, { status: 400, error });
-    return successResponse(
+    return v2Success(
       {
         site_uv: 0,
         site_pv: 0,
@@ -187,7 +222,7 @@ export async function POST(req: NextRequest) {
     pagePV,
   });
 
-  return successResponse(
+  return v2Success(
     {
       site_uv: siteUV,
       site_pv: sitePV,
@@ -203,7 +238,7 @@ export async function OPTIONS() {
     "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, X-Browser-Token",
   };
-  return successResponse(
+  return v2Success(
     { message: "OK" },
     "CORS preflight successful",
     200,

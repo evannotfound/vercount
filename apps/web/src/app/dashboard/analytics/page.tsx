@@ -11,6 +11,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { HomeIcon, ArrowLeft, RefreshCw } from "lucide-react";
 import DashboardHeader from "@/components/dashboard/dashboard-header";
+import {
+  apiClient,
+  requireApiClientData,
+  throwApiClientError,
+} from "@/lib/api/client";
 import { safeDecodeURIComponent } from "@/utils/url";
 import { CounterTable } from "@/components/data-table/counter-table";
 import { Domain, PageViewData } from "@/types/domain";
@@ -64,17 +69,10 @@ export default function CountersPage() {
   const fetchDomains = async () => {
     try {
       setLoading(prev => ({ ...prev, domains: true }));
-      const response = await fetch("/api/domains");
-      
-      if (!response.ok) {
-        throw new Error("Failed to fetch domains");
-      }
-      
-      const resData = await response.json();
-      
-      if (resData.status === "success") {
-        setDomains(resData.data.domains || []);
-      }
+      const result = await apiClient("/domains");
+      throwApiClientError(result.error);
+      const data = requireApiClientData(result.data);
+      setDomains(data.domains);
     } catch (error) {
       console.error("Error fetching domains:", error);
       toast.error("Failed to load domains");
@@ -95,62 +93,45 @@ export default function CountersPage() {
       setLoading(prev => ({ ...prev, counters: true }));
       
       // Fetch both counters and paths in parallel
-      const [countersResponse, pathsResponse] = await Promise.all([
-        fetch(`/api/domains/analytics?domain=${domainName}`),
-        fetch(`/api/domains/pages?domain=${domainName}`)
+      const [countersResult, pathsResult] = await Promise.all([
+        apiClient("/domains/analytics", { query: { domain: domainName } }),
+        apiClient("/domains/pages", { query: { domain: domainName } }),
       ]);
-      
-      if (!countersResponse.ok || !pathsResponse.ok) {
-        throw new Error("Failed to fetch domain data");
-      }
-      
-      const countersData = await countersResponse.json();
-      const pathsData = await pathsResponse.json();
-      
-      if (countersData.status === "success" && pathsData.status === "success") {
-        // Process counter data
-        const counters = countersData.data.counters;
-        
-        // Convert page views array to a record for easier updates
-        const pageViewsRecord: Record<string, number> = {};
-        if (Array.isArray(counters.pageViews)) {
-          counters.pageViews.forEach((pv: { path: string; views: number }) => {
-            pageViewsRecord[pv.path] = pv.views || 0;
-          });
+
+      throwApiClientError(countersResult.error);
+      throwApiClientError(pathsResult.error);
+      const countersData = requireApiClientData(countersResult.data);
+      const pathsData = requireApiClientData(pathsResult.data);
+      const counters = countersData.counters;
+
+      // Convert page views array to a record for easier updates
+      const pageViewsRecord: Record<string, number> = {};
+      counters.pageViews.forEach((page) => {
+        pageViewsRecord[page.path] = page.views || 0;
+      });
+
+      const paths = pathsData.paths;
+      const pathMapping: Record<string, string> = {};
+      pathsData.decodedPaths.forEach((item) => {
+        pathMapping[item.original] = item.decoded;
+      });
+
+      // Include stored paths that do not yet appear in the counter response.
+      paths.forEach((path) => {
+        if (!pageViewsRecord[path]) {
+          pageViewsRecord[path] = 0;
         }
-        
-        // Get paths from the paths API
-        const paths = pathsData.data.paths || [];
-        
-        // Create a mapping of original to decoded paths if available
-        const pathMapping: Record<string, string> = {};
-        if (pathsData.data.decodedPaths && Array.isArray(pathsData.data.decodedPaths)) {
-          pathsData.data.decodedPaths.forEach((item: { original: string; decoded: string }) => {
-            pathMapping[item.original] = item.decoded;
-          });
-        }
-        
-        // Make sure all paths from KV are in the pageViews record
-        // If a path exists in KV but not in counters, initialize it with 0 views
-        paths.forEach((path: string) => {
-          if (!pageViewsRecord[path]) {
-            pageViewsRecord[path] = 0;
-          }
-        });
-        
-        // Update state with all data
-        setCounterData({
-          sitePv: counters.sitePv || 0,
-          siteUv: counters.siteUv || 0,
-          pageViews: pageViewsRecord
-        });
-        
-        // Store monitored paths
-        setMonitoredPaths(paths);
-        
-        console.log('Loaded paths:', paths);
-        console.log('Decoded paths mapping:', pathMapping);
-      }
+      });
+
+      setCounterData({
+        sitePv: counters.sitePv || 0,
+        siteUv: counters.siteUv || 0,
+        pageViews: pageViewsRecord
+      });
+      setMonitoredPaths(paths);
+
+      console.log('Loaded paths:', paths);
+      console.log('Decoded paths mapping:', pathMapping);
     } catch (error) {
       console.error("Error loading domain data:", error);
       toast.error("Failed to load domain data");
@@ -166,12 +147,8 @@ export default function CountersPage() {
     try {
       setLoading(prev => ({ ...prev, saving: true }));
       
-      const response = await fetch("/api/domains/analytics", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
+      const result = await apiClient("@post/domains/analytics", {
+        body: {
           domainName: selectedDomain.name,
           sitePv: counterData.sitePv,
           siteUv: counterData.siteUv,
@@ -179,18 +156,13 @@ export default function CountersPage() {
             path,
             views,
           })),
-        }),
+        },
       });
-      
-      const resData = await response.json();
-      
-      if (resData.status === "success") {
-        toast.success("Counters updated successfully");
-        // Refresh data to ensure UI is in sync with server
-        loadDomainData(selectedDomain.name);
-      } else {
-        toast.error(resData.message || "Failed to update counters");
-      }
+      throwApiClientError(result.error);
+      requireApiClientData(result.data);
+      toast.success("Counters updated successfully");
+      // Refresh data to ensure UI is in sync with server
+      loadDomainData(selectedDomain.name);
     } catch (error) {
       console.error("Error saving counters:", error);
       toast.error("Failed to update counters");
@@ -239,20 +211,15 @@ export default function CountersPage() {
       
       setMonitoredPaths(prev => prev.filter(p => p !== path));
       
-      // Delete from server
-      const response = await fetch(`/api/domains/monitored-page?domain=${selectedDomain.name}&path=${encodeURIComponent(path)}`, {
-        method: "DELETE",
+      const result = await apiClient("@delete/domains/monitored-page", {
+        query: {
+          domain: selectedDomain.name,
+          path,
+        },
       });
-      
-      const resData = await response.json();
-      
-      if (resData.status === "success") {
-        toast.success(`Page ${path} deleted successfully`);
-      } else {
-        // If server deletion fails, reload data to ensure UI is in sync
-        loadDomainData(selectedDomain.name);
-        toast.error(`Failed to delete page: ${resData.message || 'Unknown error'}`);
-      }
+      throwApiClientError(result.error);
+      requireApiClientData(result.data);
+      toast.success(`Page ${path} deleted successfully`);
     } catch (error) {
       console.error("Error deleting monitored page:", error);
       toast.error("Failed to delete page. Please try again.");
