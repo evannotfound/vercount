@@ -1,4 +1,4 @@
-FROM node:20-alpine AS web-builder
+FROM --platform=$BUILDPLATFORM node:20-alpine AS web-builder
 
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
@@ -20,7 +20,10 @@ COPY packages/core packages/core
 
 RUN pnpm core:build && pnpm --dir apps/web exec node ./scripts/build-client.mjs
 
-FROM golang:1.22-alpine AS api-builder
+FROM --platform=$BUILDPLATFORM golang:1.22-alpine AS api-builder
+
+ARG TARGETOS
+ARG TARGETARCH
 
 WORKDIR /src/apps/api
 
@@ -28,7 +31,7 @@ COPY apps/api/go.mod apps/api/go.sum ./
 COPY apps/api/main.go ./main.go
 COPY apps/api/internal ./internal
 
-RUN CGO_ENABLED=0 GOOS=linux go build -o /out/vercount-api .
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o /out/vercount-api .
 
 FROM alpine:3.21
 

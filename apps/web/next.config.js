@@ -4,6 +4,12 @@ const path = require("node:path");
 const nextConfig = {
   output: "standalone",
   outputFileTracingRoot: path.join(__dirname, "../.."),
+  outputFileTracingIncludes: {
+    // Retain both installed architectures when Docker builds on another CPU.
+    "/*": [
+      "../../node_modules/.pnpm/sharp@*/node_modules/@img/sharp-*/**/*",
+    ],
+  },
   rewrites: async () => [
     {
       source: "/js",

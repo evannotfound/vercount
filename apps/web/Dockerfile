@@ -1,4 +1,6 @@
-FROM node:22-alpine AS builder
+FROM --platform=$BUILDPLATFORM node:22-alpine AS builder
+
+ARG TARGETARCH
 
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
@@ -13,7 +15,15 @@ COPY apps/web/package.json apps/web/package.json
 COPY packages/core/package.json packages/core/package.json
 COPY packages/react/package.json packages/react/package.json
 
-RUN pnpm install --frozen-lockfile
+# Build natively, but also install the target's optional binaries (Sharp/libvips).
+# Keep this container-only setting out of local development installs.
+RUN case "$TARGETARCH" in \
+      amd64) cpu=x64 ;; \
+      arm64) cpu=arm64 ;; \
+      *) echo "Unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac \
+    && printf '\nsupportedArchitectures:\n  os: [linux]\n  cpu: [current, %s]\n  libc: [musl]\n' "$cpu" >> pnpm-workspace.yaml \
+    && pnpm install --frozen-lockfile
 
 COPY apps/web apps/web
 COPY packages/core packages/core
