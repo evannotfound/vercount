@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+
+if [ "${KAMAL_COMMAND:-}" = "rollback" ] || [ "${KAMAL_SUBCOMMAND:-}" = "rollback" ]; then
+  exit 0
+fi
+
+case "${KAMAL_SERVICE:-}" in
+  vercount-api) exit 0 ;;
+  vercount-web) ;;
+  *) echo "Unknown KAMAL_SERVICE; refusing to run migrations." >&2; exit 1 ;;
+esac
+
+cd "$(dirname "$0")/../.."
+
+# Kamal builds committed source; apply only the matching committed migrations.
+changes=$(git status --porcelain --untracked-files=all -- apps/web/drizzle)
+if [ -n "$changes" ]; then
+  echo "Commit or remove local migration changes before deploying web." >&2
+  exit 1
+fi
+
+echo "Applying committed web database migrations."
+exec op run --env-file config/env/migrate.env -- pnpm run db:migrate

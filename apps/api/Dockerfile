@@ -33,11 +33,13 @@ RUN CGO_ENABLED=0 GOOS=linux go build -o /out/vercount-api .
 FROM alpine:3.21
 
 RUN apk add --no-cache ca-certificates
+COPY --from=1password/op:2 /usr/local/bin/op /usr/local/bin/op
 
 WORKDIR /app
 
 COPY --from=api-builder /out/vercount-api /app/vercount-api
 COPY --from=web-builder /src/apps/web/public/js/client.min.js /app/public/js/client.min.js
+COPY config/env/api.env config/env/api.env
 
 ENV PORT=8080
 

@@ -1,0 +1,47 @@
+service: vercount-api
+image: evannotfound/vercount-api
+minimum_version: 2.12.0
+
+servers:
+  web:
+    hosts:
+      - <%= ENV.fetch("DEPLOY_HOST") %>
+    cmd: op run --no-masking --env-file config/env/api.env -- /app/vercount-api
+
+registry:
+  server: ghcr.io
+  username: evannotfound
+  password:
+    - GHCR_PAT
+
+builder:
+  arch: amd64
+  dockerfile: apps/api/Dockerfile
+
+env:
+  clear:
+    OP_CONNECT_HOST: https://secrets.evanovation.com
+  secret:
+    - OP_CONNECT_TOKEN
+
+proxy:
+  host: events.vercount.one
+  ssl: false
+  app_port: 8080
+  forward_headers: true
+  healthcheck:
+    path: /healthz
+    interval: 5
+    timeout: 5
+  # Shared host settings: confirm these before the first deployment.
+  run:
+    http_port: 7090
+    https_port: 7091
+    bind_ips:
+      - 127.0.0.1
+
+deploy_timeout: 90
+drain_timeout: 30
+
+ssh:
+  user: ubuntu

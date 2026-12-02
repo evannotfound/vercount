@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { ipAddress } from "@vercel/functions";
+import { clientIP } from "@/lib/client-ip";
 import { Ratelimit } from "@upstash/ratelimit";
 import kv from "@/lib/kv";
 import logger from "@/lib/logger";
@@ -34,7 +34,7 @@ export interface RateLimitResult {
 }
 
 export async function checkRateLimit(request: NextRequest): Promise<RateLimitResult> {
-  const ip = ipAddress(request) ?? "127.0.0.1";
+  const ip = clientIP(request.headers);
   const ua = request.headers.get("user-agent")?.toLowerCase() || "unknown";
 
   // Check if IP is already blocked (commented out for now as in original middleware)

@@ -12,13 +12,18 @@
 - `pnpm react:build` runs the React package build in `packages/react`.
 - `pnpm core:build` runs the shared core package build in `packages/core`.
 - The repo includes a checked-in GitHub Actions workflow for building and publishing the API image to GHCR.
-- Database commands run from `apps/web/`; `apps/web/drizzle.config.ts` reads `env.DATABASE_URL`, so these commands require env setup.
+- Database commands run from `apps/web/`; `apps/web/drizzle.config.ts` validates only `DATABASE_URL`, supplied by the caller.
+- Use `pnpm run deploy:web`, `pnpm run deploy:api`, or `pnpm run deploy` (web then API, stop on failure). Maintenance commands use `pnpm run kamal:web <command>` or `pnpm run kamal:api <command>` through the same origin-resolution and shared-lock wrapper.
+- `pnpm test:deploy` tests deployment commands and hooks with mocked external commands. Read `docs/deployment.md` before operating deployments.
 
 ## Environment
 
 - Trust `apps/web/src/env.ts` and `apps/web/.env.example` for web env names. Required web vars are `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET`, `DATABASE_URL`, `KV_REST_API_URL`, and `KV_REST_API_TOKEN`.
 - The Go service in `apps/api/` uses the existing Redis backend through a direct connection URL and serves the public `events.vercount.one` surface.
 - `CLAUDE.md` still mentions `GITHUB_ID` and `GITHUB_SECRET`; those names are stale.
+- Kamal resolves `config/env/deploy.env` before evaluating `DEPLOY_HOST` in `config/deploy.web.yml` / `config/deploy.api.yml`. Never commit the resolved origin.
+- Runtime reference files are `config/env/web.env` and `config/env/api.env`; runtime `op run` must use `--no-masking`. Build placeholders and deploy-machine-only migration credentials have separate files.
+- The pre-deploy hook uses `KAMAL_SERVICE` to run committed migrations for web only; API and rollback skip migrations. Both services reuse the existing shared loopback Kamal Proxy, subject to operator confirmation.
 
 ## Architecture
 

@@ -60,6 +60,13 @@ __pycache__/
 *.pyd
 .Python
 env/
+!/config/env/
+/config/env/*
+!/config/env/api.env
+!/config/env/build.env
+!/config/env/deploy.env
+!/config/env/migrate.env
+!/config/env/web.env
 venv/
 ENV/
 env.bak/

@@ -1,12 +1,24 @@
 .git
 .github
 .opencode
+.codegraph
+.kamal
 openspec
-node_modules
-apps/web/.next
-apps/web/node_modules
-apps/api/.env
-packages/*/node_modules
+**/node_modules
+**/.next
+**/.vercel
 packages/core/dist
 packages/react/dist
-*.log
+**/*.log
+**/*.tsbuildinfo
+**/*.pem
+**/*.key
+
+# Local credentials never enter the build context. Only committed build
+# placeholders and runtime reference files are needed by the images.
+**/.env
+**/.env.*
+**/*.env
+!config/env/build.env
+!config/env/web.env
+!config/env/api.env

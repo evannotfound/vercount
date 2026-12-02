@@ -517,11 +517,11 @@ func failOpenRateLimit(reset int64) rateLimitResult {
 }
 
 func clientIP(r *http.Request) string {
-	if forwarded := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); forwarded != "" {
+	if forwarded := strings.TrimSpace(r.Header.Get("X-Real-IP")); forwarded != "" {
 		return forwarded
 	}
 
-	if forwarded := strings.TrimSpace(r.Header.Get("X-Real-IP")); forwarded != "" {
+	if forwarded := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); forwarded != "" {
 		return forwarded
 	}
 
