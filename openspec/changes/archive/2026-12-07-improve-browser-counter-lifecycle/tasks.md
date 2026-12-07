@@ -12,3 +12,9 @@
 
 - [x] 3.1 Adapt the existing embed and rebuild `client.min.js` from source. Exercise one document load with the existing IDs and a failed request with matching and non-matching cache data; confirm a client-side URL change alone does not count.
 - [x] 3.2 Prepare the core and React version bumps and verify package typechecks, affected web lint/typecheck, and build outputs. Pack core and React and smoke-test the entry points and dependency resolution in a consumer outside the workspace.
+
+## Verification
+
+- The lifecycle change passed its five focused tests; the combined browser-client suite passed all nine tests in independent review.
+- Core and React typechecks, targeted web lint, the embed build, and the production web build passed. Packed core and React imported outside the workspace, and the React entry retained `'use client'`.
+- Standalone web typecheck reported the same two pre-existing `TS7006` errors at `apps/web/src/lib/api/endpoints/domains.test.ts:153` before and after the change. Independent review found no in-scope defects.

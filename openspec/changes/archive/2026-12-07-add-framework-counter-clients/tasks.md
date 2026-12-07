@@ -12,3 +12,9 @@
 
 - [x] 3.1 Wire the workspace package manifests, lockfile, and build/typecheck commands as needed. Verify the affected core and adapter checks, including that the existing embed build path still works with the updated lockfile.
 - [x] 3.2 Pack core and the new packages locally. Verify exports and version resolution outside the workspace and build minimal consumer examples that use the public entry points, including the Astro component and its client script. Do not start a server or publish.
+
+## Verification
+
+- All nine browser-client tests passed, including an independent rerun. Core, React, Vue, and Astro typechecks passed. The existing embed build path and its focused test passed with the updated lockfile.
+- An external consumer imported packed core and Vue and server-rendered the Vue provider. A two-page Astro 5.18.2 consumer built from the tarballs, and its emitted counter script passed a simulated DOM check.
+- Independent review found no in-scope defects. The lifecycle archive records the unchanged standalone web typecheck errors.
