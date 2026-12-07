@@ -39,14 +39,14 @@ Vercount 正是为了解决这些问题而生——更快、更稳、更安全�
 
 ## 快速上手
 
-**如果你用的是 React 项目，可以直接使用 `@vercount/react`，它的源码就在本仓库的 `packages/react` 目录下，与主站应用一起维护。**
+每个页面只使用一种接入方式，不要同时加载 `/js` 脚本和其他计数集成。
 
-> 注意：`vercount-react` 已更名为 `@vercount/react`。
+- [React 和 Next.js](packages/react/README.zh.md)：使用 `@vercount/react`，将共享 Provider 连接到路由。
+- [Vue](packages/vue)：使用 `@vercount/vue`，在共享布局中添加一个 Provider。
+- [Astro](packages/astro)：使用 `@vercount/astro`，在共享布局中添加一个组件。
+- [原生 JavaScript 和 Vite](packages/core)：使用 `@vercount/core`，由应用主动上报路由变化。
 
-- Monorepo 地址：https://github.com/EvanNotFound/vercount
-- 包路径：https://github.com/EvanNotFound/vercount/tree/main/packages/react
-
-在你的网站中添加下面这段代码即可：
+如果你的网站每次导航都会加载新文档，只需添加下面的脚本：
 
 ```html
 <script defer src="https://events.vercount.one/js"></script>

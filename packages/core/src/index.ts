@@ -17,7 +17,7 @@ export type FetchCounterDataOptions = {
   onError?: (error: unknown) => void;
 };
 
-type CounterSnapshot = {
+export type CounterSnapshot = {
   pathname: string | null;
   data: CounterData;
 };

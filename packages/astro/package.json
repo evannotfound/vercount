@@ -1,0 +1,25 @@
+{
+  "name": "@vercount/astro",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Astro integration for Vercount website traffic counters.",
+  "exports": {
+    ".": "./src/Vercount.astro"
+  },
+  "files": ["src/**/*"],
+  "license": "GPL-3.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/EvanNotFound/vercount.git",
+    "directory": "packages/astro"
+  },
+  "scripts": {
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@vercount/core": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3"
+  }
+}

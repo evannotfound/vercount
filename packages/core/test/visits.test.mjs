@@ -42,6 +42,13 @@ test("explicit pathname reports count visits, but stale responses cannot replace
   assert.equal(getCachedCounterData("https://example.test/b"), null);
   assert.equal(getCachedCounterData("https://other.test/a"), null);
   stop();
+  assert.equal(requests.length, 3);
+  window.history.pushState(null, "", "/c");
+  const fourth = owner.visit("/c");
+  pending[3](Response.json({ page_pv: 40 }));
+  await fourth;
+  assert.equal(owner.getSnapshot().data.page_pv, 40);
+  assert.deepEqual(seen, [0, 0, 0, 0, 30]);
 });
 
 test("failed visits keep only their own cached or default values without retrying", async (t) => {

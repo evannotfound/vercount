@@ -1,0 +1,30 @@
+{
+  "name": "@vercount/vue",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Vue integration for Vercount website traffic counters.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist/**/*"],
+  "license": "GPL-3.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/EvanNotFound/vercount.git",
+    "directory": "packages/vue"
+  },
+  "scripts": {
+    "build": "bunchee",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@vercount/core": "workspace:*"
+  },
+  "peerDependencies": {
+    "vue": "^3.3.0"
+  },
+  "devDependencies": {
+    "bunchee": "^5.5.1",
+    "typescript": "^5.6.3",
+    "vue": "^3.5.47"
+  }
+}

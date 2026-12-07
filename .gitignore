@@ -48,6 +48,7 @@ next-env.d.ts
 /packages/*/node_modules
 /packages/core/dist
 /packages/react/dist
+/packages/vue/dist
 
 *.log
 

@@ -32,14 +32,14 @@ Vercount is designed to be faster, more stable, and more secure. From the user's
 
 ## Quick Start
 
-**For React projects, use `@vercount/react`. Its source is now maintained inside this monorepo under `packages/react`.**
+Choose one integration for each page. Do not load `/js` alongside a package that records visits.
 
-> `vercount-react` has been renamed to `@vercount/react`.
+- [React and Next.js](packages/react): `@vercount/react`, with one router-connected provider.
+- [Vue](packages/vue): `@vercount/vue`, with one provider in the shared layout.
+- [Astro](packages/astro): `@vercount/astro`, with one shared-layout component.
+- [Plain JavaScript and Vite](packages/core): `@vercount/core`, with explicit navigation reporting.
 
-- Monorepo: https://github.com/EvanNotFound/vercount
-- Package path: https://github.com/EvanNotFound/vercount/tree/main/packages/react
-
-To get started, simply add this script to your site:
+For a traditional site that loads a new document on each visit, simply add this script:
 
 ```html
 <script defer src="https://events.vercount.one/js"></script>
