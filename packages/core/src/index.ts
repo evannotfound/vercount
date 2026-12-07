@@ -17,8 +17,13 @@ export type FetchCounterDataOptions = {
   onError?: (error: unknown) => void;
 };
 
+type CounterSnapshot = {
+  pathname: string | null;
+  data: CounterData;
+};
+
 export const API_URL = "https://events.vercount.one/api/v2/log";
-export const CACHE_KEY = "visitorCountData";
+export const CACHE_KEY = "visitorCountData:";
 export const REQUEST_TIMEOUT = 5000;
 export const UV_COOKIE_PREFIX = "vercount_uv_";
 export const UV_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
@@ -93,18 +98,23 @@ export const setSiteUvCookie = () => {
   document.cookie = `${getSiteUvCookieName()}=1; path=/; max-age=${UV_COOKIE_MAX_AGE}; samesite=lax`;
 };
 
-export const getCachedCounterData = (): CounterData | null => {
+const cacheKey = (url: string) => {
+  const { origin, pathname } = new URL(url);
+  return `${CACHE_KEY}${origin}${pathname}`;
+};
+
+export const getCachedCounterData = (url: string): CounterData | null => {
   try {
-    const cached = localStorage.getItem(CACHE_KEY);
+    const cached = localStorage.getItem(cacheKey(url));
     return cached ? extractCounterData(JSON.parse(cached)) : null;
   } catch {
     return null;
   }
 };
 
-export const setCachedCounterData = (data: CounterData): void => {
+export const setCachedCounterData = (url: string, data: CounterData): void => {
   try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify(data));
+    localStorage.setItem(cacheKey(url), JSON.stringify(data));
   } catch {
     // localStorage might be disabled or full
   }
@@ -152,4 +162,54 @@ export const fetchCounterData = async (
     options.onError?.(error);
     return null;
   }
+};
+
+export const createVercount = (
+  options: Omit<FetchCounterDataOptions, "url"> = {},
+) => {
+  let snapshot: CounterSnapshot = { pathname: null, data: DEFAULT_COUNTER_DATA };
+  const listeners = new Set<(snapshot: CounterSnapshot) => void>();
+
+  const publish = (next: CounterSnapshot) => {
+    snapshot = next;
+    listeners.forEach((listener) => listener(next));
+  };
+
+  return {
+    getSnapshot: () => snapshot,
+    subscribe(listener: (snapshot: CounterSnapshot) => void) {
+      listeners.add(listener);
+      listener(snapshot);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    async visit(pathname: string) {
+      if (snapshot.pathname === pathname || typeof window === "undefined") {
+        return;
+      }
+
+      const currentUrl = getCurrentCounterUrl();
+      if (!currentUrl) return;
+      const url = new URL(currentUrl);
+      if (url.pathname !== pathname) {
+        url.pathname = pathname;
+        url.search = "";
+        url.hash = "";
+      }
+
+      const href = url.href;
+      const visit = {
+        pathname,
+        data: getCachedCounterData(href) ?? DEFAULT_COUNTER_DATA,
+      };
+      const request = fetchCounterData({ ...options, url: href });
+      publish(visit);
+
+      const data = await request;
+      if (snapshot !== visit || !data) return;
+      setCachedCounterData(href, data);
+      publish({ pathname, data });
+    },
+  };
 };

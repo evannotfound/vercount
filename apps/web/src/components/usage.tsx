@@ -98,12 +98,11 @@ Site Total Visitors <span id="vercount_value_site_uv">Loading</span>`}
                 <div className="flex flex-col space-y-4 rounded-xl border border-white/10 bg-white/5 p-6 backdrop-blur-xs">
                   <h3 className="text-xl font-bold">@vercount/react</h3>
                   <p className="text-zinc-300">
-                    @vercount/react is a React hook designed for Vercount,
-                    providing real-time website traffic statistics while being
-                    reliable, fast, and secure.
+                    Use one router-connected provider to record page visits.
+                    Use the React integration instead of the HTML script.
                   </p>
                   <p className="text-zinc-400">
-                    为 React 项目提供的高效计数器组件，可靠、快速且安全。
+                    使用一个连接路由的 Provider 记录页面访问，请勿同时加载 HTML 脚本。
                   </p>
                 </div>
 
@@ -123,7 +122,7 @@ Site Total Visitors <span id="vercount_value_site_uv">Loading</span>`}
 npm install @vercount/react
 
 # With pnpm
-pnpm install @vercount/react
+pnpm add @vercount/react
 
 # With yarn
 yarn add @vercount/react`}
@@ -131,21 +130,43 @@ yarn add @vercount/react`}
                   />
                 </div>
 
-                {/* Step 2: Hook Approach */}
+                {/* Step 2: Provider and hook */}
                 <div className="flex flex-col space-y-4 rounded-xl border border-white/10 bg-white/5 p-6 backdrop-blur-xs">
                   <div className="flex items-center space-x-2">
                     <div className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white">
                       <span className="text-sm font-bold">02</span>
                     </div>
-                    <h3 className="text-xl font-bold">Use the hook</h3>
+                    <h3 className="text-xl font-bold">Connect the provider and display counts</h3>
                   </div>
                   <p className="text-zinc-400">
-                    在 React 项目中使用 @vercount/react 的 Hook
+                    从 0.2.0 起，请在共享布局中添加 Provider；显示组件继续使用 Hook。
+                  </p>
+                  <p className="text-zinc-300">
+                    With Next.js App Router, wrap the layout&apos;s children in
+                    the client component below. With other routers, pass their
+                    current pathname to the provider.
                   </p>
                   <CodeBlockWithHighlight
-                    code={`import { useVercount } from '@vercount/react'
+                    code={`// counters.tsx
+'use client'
 
-export default function Home() {
+import { usePathname } from 'next/navigation'
+import { VercountProvider } from '@vercount/react'
+
+export function Counters({ children }) {
+  const pathname = usePathname()
+  return <VercountProvider pathname={pathname}>{children}</VercountProvider>
+}
+
+// In your layout: <Counters>{children}</Counters>`}
+                    language="jsx"
+                  />
+                  <CodeBlockWithHighlight
+                    code={`'use client'
+
+import { useVercount } from '@vercount/react'
+
+export function PageViews() {
   const { sitePv, pagePv, siteUv } = useVercount()
 
   return (

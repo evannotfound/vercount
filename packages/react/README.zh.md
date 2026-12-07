@@ -11,16 +11,42 @@
 
 ```bash
 npm install @vercount/react
-pnpm install @vercount/react
+pnpm add @vercount/react
 yarn add @vercount/react
 ```
 
-## 使用
+## 使用与升级
+
+从 `0.2.0` 开始，请在需要统计的路由的共享布局中挂载一个 `VercountProvider`，并传入路由的当前 `pathname`。即使没有显示计数，Provider 也会记录首次访问和后续路径变化。仅修改查询参数或片段不会重复计数。
+
+请在 `VercountProvider` 和 `/js` 脚本之间二选一。现有的 `useVercount()` 仍返回相同的三个字符串字段，但必须在 Provider 内使用。
+
+### Next.js App Router
 
 ```tsx
+// counters.tsx
+"use client";
+
+import type { ReactNode } from "react";
+import { usePathname } from "next/navigation";
+import { VercountProvider } from "@vercount/react";
+
+export function Counters({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  return <VercountProvider pathname={pathname}>{children}</VercountProvider>;
+}
+```
+
+在布局中导入 `Counters`，并使用 `<Counters>{children}</Counters>` 包裹页面内容（根布局中放在 `<body>` 内）。布局本身可以保持为 Server Component。使用其他路由时，传入该路由的当前 `pathname` 即可。
+
+### 显示计数
+
+```tsx
+"use client";
+
 import { useVercount } from "@vercount/react";
 
-export default function Home() {
+export default function PageViews() {
   const { sitePv, pagePv, siteUv } = useVercount();
 
   return (

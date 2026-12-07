@@ -1,3 +1,3 @@
 "use client";
 
-export { useVercount } from "./hooks/use-vercount";
+export { useVercount, VercountProvider } from "./hooks/use-vercount";

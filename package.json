@@ -16,6 +16,7 @@
     "kamal:web": "sh scripts/kamal.sh web",
     "kamal:api": "sh scripts/kamal.sh api",
     "test:deploy": "node --test scripts/deployment.test.mjs",
+    "test:browser-clients": "node --test packages/core/test/*.test.mjs packages/react/test/*.test.mjs apps/web/test/*.test.mjs",
     "api:dev": "pnpm --dir apps/web exec node ./scripts/build-client.mjs && sh -c 'cd apps/api && go run .'",
     "api:build": "pnpm --dir apps/web exec node ./scripts/build-client.mjs && sh -c 'cd apps/api && go build ./...'",
     "api:docker:build": "docker build -f apps/api/Dockerfile -t vercount-api:local .",
@@ -33,5 +34,8 @@
       "@types/react": "19.1.8",
       "@types/react-dom": "19.1.6"
     }
+  },
+  "devDependencies": {
+    "happy-dom": "^21.0.4"
   }
 }

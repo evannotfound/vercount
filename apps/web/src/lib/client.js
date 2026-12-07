@@ -2,6 +2,7 @@ import {
   COUNTER_IDS,
   fetchCounterData,
   getCachedCounterData,
+  getCurrentCounterUrl,
   setCachedCounterData,
 } from "@vercount/core";
 
@@ -96,16 +97,19 @@ const handleFetchError = (error) => {
 const initCounter = async () => {
   hideCounters();
 
-  const data = await fetchCounterData({ onError: handleFetchError });
+  const url = getCurrentCounterUrl();
+  if (!url) return;
+
+  const data = await fetchCounterData({ url, onError: handleFetchError });
 
   if (data) {
     updateCounters(data);
-    setCachedCounterData(data);
+    setCachedCounterData(url, data);
     showCounters();
     return;
   }
 
-  const cachedData = getCachedCounterData();
+  const cachedData = getCachedCounterData(url);
   if (cachedData) {
     updateCounters(cachedData);
     showCounters();

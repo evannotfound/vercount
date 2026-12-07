@@ -1,6 +1,6 @@
 {
   "name": "@vercount/react",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "type": "module",
   "description": "React hook package for Vercount website traffic counters.",
   "main": "dist/index.js",
