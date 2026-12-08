@@ -1,27 +1,22 @@
 # @vercount/core
 
-`@vercount/core` is the browser API for plain JavaScript and Vite apps. It also
-handles shared requests, page-scoped cache, and UV cookies for the embed and
-framework integrations.
+Record visits and read Vercount counts in plain JavaScript or Vite.
 
-Use one integration per site: choose this package, a framework integration, or
-the `/js` script. No Vite plugin is needed. For traditional pages without
-client-side navigation, `/js` is the simplest setup.
+## Install
 
 ```sh
 pnpm add @vercount/core
 ```
 
-In your browser entry module:
+## Set up counting
+
+Create one counter in your browser entry module and call `visit()` with the
+current pathname. Use this package instead of the `/js` script.
 
 ```js
-import { createVercount, toDisplayCounterData } from "@vercount/core";
+import { createVercount } from "@vercount/core";
 
 const counter = createVercount();
-const stopDisplaying = counter.subscribe(({ data }) => {
-  const output = document.querySelector("[data-page-views]");
-  if (output) output.textContent = toDisplayCounterData(data).pagePv;
-});
 
 export function reportPage() {
   void counter.visit(window.location.pathname);
@@ -30,14 +25,21 @@ export function reportPage() {
 reportPage();
 ```
 
-Use an element such as `<output data-page-views>0</output>` for the display.
-Call `reportPage()` again after each committed client-side route, including back
-and forward navigation. If your app manages history directly, call it after
-`pushState()` and from your `popstate` callback. Vercount does not listen for
-navigation automatically, and a repeated pathname (including query or fragment
-changes) does not count again.
+Call `reportPage()` after navigation finishes, including when the user goes
+back or forward. Vercount doesn't detect route changes for you. Reporting the
+same pathname again (for example, after a query or hash change) doesn't add a view.
 
-The subscriber immediately receives the current snapshot (`pathname` and
-numeric `data`), then updates for the active page. Subscribing or calling
-`stopDisplaying()` never counts a visit. Stop a subscription when its display
-is removed; adding or removing displays does not affect visit recording.
+## Display counts
+
+Add `<output data-page-views>0</output>` to your page. In the same module, use
+`subscribe()` to read the current counts and update the display as they change:
+
+```js
+const unsubscribe = counter.subscribe(({ data }) => {
+  const output = document.querySelector("[data-page-views]");
+  if (output) output.textContent = String(data.page_pv);
+});
+```
+
+`data` contains the numeric counts `page_pv`, `site_pv`, and `site_uv`. If you
+remove the display, call `unsubscribe()` to stop receiving updates.

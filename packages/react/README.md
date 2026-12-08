@@ -1,30 +1,21 @@
 # @vercount/react
 
-`@vercount/react` is the React hook package for Vercount.
-
-This package is maintained inside the main Vercount monorepo at `packages/react`.
-It uses the shared browser-side client logic from `packages/core`.
-
-> Renamed from `vercount-react` to `@vercount/react`.
+Record visits and display Vercount counts in React and Next.js.
 
 ## Install
 
-```bash
-npm install @vercount/react
+```sh
 pnpm add @vercount/react
-yarn add @vercount/react
 ```
 
-## Usage and migration
+## Set up counting
 
-From `0.2.0`, mount one `VercountProvider` in the persistent layout for the routes you want to count. Pass the current pathname from your router. The provider counts the initial visit and later pathname changes, even if nothing displays the counts. Query and hash changes do not count.
+Put one `VercountProvider` in a layout that stays mounted as users navigate. Pass the current `pathname` from your router. The provider counts the first visit and subsequent path changes. Use it instead of the `/js` script.
 
-Use this provider **instead of** the `/js` script, not alongside it. Existing `useVercount()` consumers keep the same three string values, but must now be descendants of the provider.
-
-### Next.js App Router
+For the Next.js App Router, read the pathname in a client component:
 
 ```tsx
-// counters.tsx
+// app/counters.tsx
 "use client";
 
 import type { ReactNode } from "react";
@@ -37,9 +28,27 @@ export function Counters({ children }: { children: ReactNode }) {
 }
 ```
 
-Import `Counters` into the layout and wrap the layout's `{children}` with `<Counters>{children}</Counters>` (inside `<body>` in the root layout). The layout itself can stay a Server Component. With other routers, pass their reactive pathname instead.
+Wrap your pages with that component in the layout:
 
-### Display counters
+```tsx
+// app/layout.tsx
+import type { ReactNode } from "react";
+import { Counters } from "./counters";
+
+export default function RootLayout({ children }: { children: ReactNode }) {
+  return (
+    <html lang="en">
+      <body>
+        <Counters>{children}</Counters>
+      </body>
+    </html>
+  );
+}
+```
+
+## Display counts
+
+Call `useVercount()` from a client component inside the provider. It returns three strings: `sitePv` for site views, `pagePv` for page views, and `siteUv` for unique visitors.
 
 ```tsx
 "use client";
@@ -51,15 +60,14 @@ export default function PageViews() {
 
   return (
     <div>
-      <h1>Site Page Views: {sitePv}</h1>
-      <h2>Page Views: {pagePv}</h2>
-      <h2>Unique Visitors: {siteUv}</h2>
+      <p>Site views: {sitePv}</p>
+      <p>Page views: {pagePv}</p>
+      <p>Unique visitors: {siteUv}</p>
     </div>
   );
 }
 ```
 
-## Source
+## Upgrading to 0.2
 
-- Monorepo: `https://github.com/EvanNotFound/vercount`
-- Package directory: `https://github.com/EvanNotFound/vercount/tree/main/packages/react`
+If you're still using `vercount-react`, switch to `@vercount/react`. In 0.2, `useVercount()` returns the same strings, but it must be used inside `VercountProvider`.

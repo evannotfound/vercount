@@ -1,14 +1,20 @@
 # @vercount/vue
 
-Add one provider to your Vue 3 app and display counts anywhere underneath it.
-Use this integration instead of the `/js` script or another Vercount client.
+Record visits and display Vercount counts in Vue 3.
+
+## Install
 
 ```sh
 pnpm add @vercount/vue
 ```
 
-In the app's shared layout, pass the reactive pathname to the provider. For
-example, in a Vue Router app with `route` from `useRoute()`:
+## Set up counting
+
+Put one `VercountProvider` in `App.vue` or in a layout shared by the pages you
+want to count. Pass it the current path so it can count the first visit and
+later path changes. Use the provider instead of the `/js` script.
+
+With Vue Router, pass `route.path`:
 
 ```vue
 <script setup>
@@ -25,11 +31,14 @@ const route = useRoute();
 </template>
 ```
 
-Vue Router is not required. In a browser-only app, initialize a `ref` with
-`window.location.pathname`, pass it as `:pathname="pathname"`, and update it
-when your app changes routes.
+Vue Router is optional. If your app handles navigation itself, pass its current
+pathname as a ref and update it after navigation.
 
-Use `useVercount()` from a descendant component to read the shared counts:
+## Display counts
+
+Call `useVercount()` in a component inside the provider. It returns read-only
+string refs: `sitePv` for site views, `pagePv` for page views, and `siteUv` for
+unique visitors.
 
 ```vue
 <script setup>
@@ -42,8 +51,3 @@ const { pagePv } = useVercount();
   <output>Page views: {{ pagePv }}</output>
 </template>
 ```
-
-The composable returns read-only string refs `sitePv`, `pagePv`, and `siteUv`.
-The provider records the initial client visit and later pathname changes.
-Adding displays, rendering on the server, or changing only the query or
-fragment does not record another visit.
