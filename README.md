@@ -35,7 +35,7 @@ Vercount 是不蒜子的替代方案，用来统计单页浏览量、全站浏�
 全站访客数：<span id="vercount_value_site_uv">加载中</span> 人
 ```
 
-### 支持框架
+### 或者使用 NPM 包
 
 - React 和 Next.js：[`@vercount/react`](packages/react/README.md)
 - Vue：[`@vercount/vue`](packages/vue/README.md)
