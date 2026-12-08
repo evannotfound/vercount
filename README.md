@@ -13,7 +13,7 @@ Vercount 是不蒜子的替代方案，用来统计单页浏览量、全站浏�
 
 不蒜子加载慢？又遇到 502？那就试试 Vercount。
 
-- **一行脚本就能接入**：不用自己搭后端
+- **即插即用**：不需要自己搭后端
 - **从不蒜子切换**：保留原来的计数标签，首次计数时导入已有数据
 - **页面不刷新也能计数**：React、Vue 和 Astro 都有对应的包，切换页面时照样计数
 - **计数可以修改**：在 [vercount.one](https://www.vercount.one) 验证域名后，在后台修改浏览量和访客数
@@ -37,10 +37,10 @@ Vercount 是不蒜子的替代方案，用来统计单页浏览量、全站浏�
 
 ### 支持框架
 
-- React 和 Next.js：[ `@vercount/react` ](packages/react/README.md)
-- Vue：[ `@vercount/vue` ](packages/vue/README.md)
-- Astro：[ `@vercount/astro` ](packages/astro/README.md)
-- 原生 JavaScript 和 Vite：[ `@vercount/core` ](packages/core/README.md)
+- React 和 Next.js：[`@vercount/react`](packages/react/README.md)
+- Vue：[`@vercount/vue`](packages/vue/README.md)
+- Astro：[`@vercount/astro`](packages/astro/README.md)
+- 原生 JavaScript 和 Vite：[`@vercount/core`](packages/core/README.md)
 
 ## 从不蒜子切换到 Vercount
 
